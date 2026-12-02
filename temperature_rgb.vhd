@@ -3,9 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity temperature_rgb is
-    generic (
-        ANODO_COMUM : boolean := false
-    );
     port (
         clock             : in  std_logic;
         reset             : in  std_logic;
@@ -19,8 +16,8 @@ end entity;
 
 architecture rtl of temperature_rgb is
 
-    constant LIMITE_FRIO : integer := 15 * 16;
-    constant LIMITE_QUENTE : integer := 35 * 16;
+    constant LIMITE_FRIO : integer := 5 * 16;
+    constant LIMITE_QUENTE : integer := 60 * 16;
 
     signal divisor   : integer range 0 to 194;
     signal rampa_pwm : integer range 0 to 255;
@@ -87,12 +84,9 @@ begin
              and rampa_pwm < intensidade_azul
         else '0';
 
-    rgb_r <= not vermelho_ativo
-        when ANODO_COMUM else vermelho_ativo;
 
-    rgb_b <= not azul_ativo
-        when ANODO_COMUM else azul_ativo;
-
-    rgb_g <= '1' when ANODO_COMUM else '0';
+    rgb_r <= not vermelho_ativo;
+    rgb_b <= not azul_ativo;
+    rgb_g <= '1'; 
 
 end architecture;

@@ -3,9 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity temperatura is
-    generic (
-        ANODO_COMUM : boolean := false
-    );
     port (
         CLOCK_50  : in    std_logic;
         RESET_N   : in    std_logic;
@@ -74,9 +71,6 @@ begin
         );
 
     controlador_rgb : entity work.temperature_rgb
-        generic map (
-            ANODO_COMUM => ANODO_COMUM
-        )
         port map (
             clock             => CLOCK_50,
             reset             => reset,

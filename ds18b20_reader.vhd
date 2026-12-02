@@ -15,6 +15,9 @@ end entity;
 
 architecture rtl of ds18b20_reader is
 
+    constant TEMPO_CONVERSAO_US : positive := 200000;
+    constant TEMPO_RETENTATIVA_US : positive := 200000;
+
     type tipo_estado is (
         VERIFICAR_BARRAMENTO,
         RESET_BAIXO,
@@ -31,30 +34,36 @@ architecture rtl of ds18b20_reader is
         FALHA
     );
 
+    type tipo_operacao is (CONFIGURAR_SENSOR, CONVERTER, LER);
     signal estado : tipo_estado;
+    signal operacao : tipo_operacao;
 
     signal divisor      : integer range 0 to 49;
-    signal temporizador : integer range 0 to 799999;
+    signal temporizador : integer range 0 to TEMPO_CONVERSAO_US - 1;
 
     signal forcar_nivel_baixo : std_logic;
     signal dq_metaestavel     : std_logic;
     signal dq_sincronizado    : std_logic;
 
-    signal lendo_temperatura : std_logic;
-
-    signal comandos : std_logic_vector(15 downto 0);
+    signal comandos : std_logic_vector(39 downto 0);
     signal dados    : std_logic_vector(15 downto 0);
+    signal temperatura_recebida : signed(15 downto 0);
 
-    signal indice_bit : integer range 0 to 15;
+    signal indice_bit : integer range 0 to 39;
+    signal ultimo_bit_comando : integer range 15 to 39;
 
 begin
 
- 
     dq <= '0' when forcar_nivel_baixo = '1' else 'Z';
 
+    with operacao select comandos <=
+        x"3F00004ECC" when CONFIGURAR_SENSOR,
+        x"00000044CC" when CONVERTER,
+        x"000000BECC" when LER;
 
-    comandos <= x"BECC" when lendo_temperatura = '1'
-                else x"44CC";
+    ultimo_bit_comando <= 39 when operacao = CONFIGURAR_SENSOR else 15;
+
+    temperatura_recebida <= signed(dados(15 downto 2) & "00");
 
     process(clock)
     begin
@@ -81,7 +90,7 @@ begin
                 temporizador <= 999;
 
                 forcar_nivel_baixo <= '0';
-                lendo_temperatura  <= '0';
+                operacao <= CONFIGURAR_SENSOR;
 
                 indice_bit <= 0;
                 dados      <= (others => '0');
@@ -96,7 +105,6 @@ begin
             else
                 divisor <= 0;
 
-                -- Executa um passo a cada 1 us.
                 if temporizador > 0 then
                     temporizador <= temporizador - 1;
 
@@ -158,13 +166,17 @@ begin
 
                         when FIM_ESCRITA =>
 
-                            if indice_bit < 15 then
+                            if indice_bit < ultimo_bit_comando then
                                 indice_bit <= indice_bit + 1;
                                 estado <= INICIO_ESCRITA;
 
-                            elsif lendo_temperatura = '0' then
-                                -- Aguarda a conversao por 800 ms.
-                                temporizador <= 799999;
+                            elsif operacao = CONFIGURAR_SENSOR then
+                                operacao <= CONVERTER;
+                                estado <= VERIFICAR_BARRAMENTO;
+
+                            elsif operacao = CONVERTER then
+                                -- Margem sobre os 187,5 ms do datasheet.
+                                temporizador <= TEMPO_CONVERSAO_US - 1;
                                 estado <= AGUARDAR_CONVERSAO;
 
                             else
@@ -175,7 +187,7 @@ begin
                             end if;
 
                         when AGUARDAR_CONVERSAO =>
-                            lendo_temperatura <= '1';
+                            operacao <= LER;
                             estado <= VERIFICAR_BARRAMENTO;
 
                         when INICIO_LEITURA =>
@@ -203,19 +215,18 @@ begin
                                 indice_bit <= indice_bit + 1;
                                 estado <= INICIO_LEITURA;
 
-                            elsif signed(dados) >= to_signed(-880, 16)
-                              and signed(dados) <= to_signed(2000, 16)
+                            elsif temperatura_recebida >= to_signed(-880, 16)
+                              and temperatura_recebida <= to_signed(2000, 16)
                             then
 
-                                temperatura_bruta <= signed(dados);
+                                temperatura_bruta <= temperatura_recebida;
 
                                 valido <= '1';
                                 erro   <= '0';
 
-                                lendo_temperatura <= '0';
+                                operacao <= CONVERTER;
 
-                                -- Pausa de 200 ms.
-                                temporizador <= 199999;
+                                -- Proxima conversao sem pausa artificial.
                                 estado <= VERIFICAR_BARRAMENTO;
 
                             else
@@ -228,9 +239,9 @@ begin
                             valido <= '0';
                             erro   <= '1';
 
-                            lendo_temperatura <= '0';
+                            operacao <= CONFIGURAR_SENSOR;
 
-                            temporizador <= 199999;
+                            temporizador <= TEMPO_RETENTATIVA_US - 1;
                             estado <= VERIFICAR_BARRAMENTO;
 
                     end case;
